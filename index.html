@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Supply Chain Dashboard</title>
+    <!-- Memanggil CSS dari Tailwind -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Memanggil library pembaca CSV (PapaParse) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+</head>
+<body class="bg-gray-100 p-8">
+
+    <h1 class="text-3xl font-bold mb-8 text-gray-800">Supply Chain Control Tower</h1>
+
+    <!-- Aturan 2: Status Outsource (Metric Cards) -->
+    <div class="grid grid-cols-2 gap-4 mb-8">
+        <div class="bg-white p-6 rounded-lg shadow border-l-4 border-green-500">
+            <h2 class="text-gray-500 text-sm font-semibold">UNIT OUTSOURCE AKTIF</h2>
+            <p class="text-3xl font-bold text-gray-800" id="count-aktif">0</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg shadow border-l-4 border-red-500">
+            <h2 class="text-gray-500 text-sm font-semibold">UNIT OUTSOURCE RUSAK</h2>
+            <p class="text-3xl font-bold text-gray-800" id="count-rusak">0</p>
+        </div>
+    </div>
+
+    <!-- Aturan 1: Reminder H-3 Request Unit -->
+    <div class="bg-white p-6 rounded-lg shadow mb-8">
+        <h2 class="text-xl font-bold mb-4">Daftar Request Unit</h2>
+        <table class="w-full text-left border-collapse">
+            <thead>
+                <tr class="bg-gray-50 border-b">
+                    <th class="p-3">ID Request</th>
+                    <th class="p-3">Tujuan</th>
+                    <th class="p-3">Tanggal Target</th>
+                    <th class="p-3">Status / Warning</th>
+                </tr>
+            </thead>
+            <tbody id="table-request">
+                <!-- Data akan dimasukkan oleh JavaScript -->
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        // GANTI LINK INI DENGAN LINK CSV GOOGLE SHEETS ANDA
+        const urlRequest = "LINK_CSV_TAB_REQUEST_ANDA_DISINI";
+        const urlOutsource = "LINK_CSV_TAB_OUTSOURCE_ANDA_DISINI";
+
+        // --- Logika 1: Menghitung H-3 ---
+        function renderRequestTable(data) {
+            const tbody = document.getElementById('table-request');
+            const hariIni = new Date(); // Hari ini
+
+            data.forEach(row => {
+                if (!row.Tanggal_Target) return; // Skip baris kosong
+
+                const targetDate = new Date(row.Tanggal_Target);
+                // Hitung selisih hari
+                const selisihWaktu = targetDate.getTime() - hariIni.getTime();
+                const selisihHari = Math.ceil(selisihWaktu / (1000 * 3600 * 24));
+
+                let barisHtml = document.createElement('tr');
+                barisHtml.className = "border-b";
+
+                let statusTeks = "Aman";
+                let warnaWarning = "";
+
+                // Jika target kurang dari atau sama dengan 3 hari
+                if (selisihHari <= 3 && selisihHari >= 0) {
+                    statusTeks = `⚠️ H-${selisihHari} (Segera Proses!)`;
+                    warnaWarning = "bg-yellow-100 text-yellow-800 font-bold";
+                    barisHtml.className = "border-b bg-yellow-50"; // Highlight baris tabel
+                } else if (selisihHari < 0) {
+                    statusTeks = "❌ Terlambat!";
+                    warnaWarning = "bg-red-100 text-red-800 font-bold";
+                    barisHtml.className = "border-b bg-red-50";
+                }
+
+                barisHtml.innerHTML = `
+                    <td class="p-3">${row.ID_Request}</td>
+                    <td class="p-3">${row.Tujuan}</td>
+                    <td class="p-3">${row.Tanggal_Target}</td>
+                    <td class="p-3"><span class="px-2 py-1 rounded ${warnaWarning}">${statusTeks}</span></td>
+                `;
+                tbody.appendChild(barisHtml);
+            });
+        }
+
+        // --- Logika 2: Hitung Status Unit Outsource ---
+        function renderOutsourceCards(data) {
+            let aktif = 0;
+            let rusak = 0;
+
+            data.forEach(row => {
+                if (row.Kondisi === "Aktif") aktif++;
+                if (row.Kondisi === "Rusak") rusak++;
+            });
+
+            document.getElementById('count-aktif').innerText = aktif;
+            document.getElementById('count-rusak').innerText = rusak;
+        }
+
+        // --- Proses Penarikan Data (Fetching) ---
+        Papa.parse(urlOutsource, {
+            download: true, header: true,
+            complete: function(results) { renderOutsourceCards(results.data); }
+        });
+
+        Papa.parse(urlRequest, {
+            download: true, header: true,
+            complete: function(results) { renderRequestTable(results.data); }
+        });
+
+    </script>
+</body>
+</html>
