@@ -4,16 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Supply Chain Dashboard</title>
-    <!-- Memanggil CSS dari Tailwind -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Memanggil library pembaca CSV (PapaParse) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 </head>
 <body class="bg-gray-100 p-8">
 
     <h1 class="text-3xl font-bold mb-8 text-gray-800">Supply Chain Control Tower</h1>
 
-    <!-- Aturan 2: Status Outsource (Metric Cards) -->
     <div class="grid grid-cols-2 gap-4 mb-8">
         <div class="bg-white p-6 rounded-lg shadow border-l-4 border-green-500">
             <h2 class="text-gray-500 text-sm font-semibold">UNIT OUTSOURCE AKTIF</h2>
@@ -25,9 +22,8 @@
         </div>
     </div>
 
-    <!-- Aturan 1: Reminder H-3 Request Unit -->
     <div class="bg-white p-6 rounded-lg shadow mb-8">
-        <h2 class="text-xl font-bold mb-4">Daftar Request Unit</h2>
+        <h2 class="text-xl font-bold mb-4 text-gray-700">📋 Daftar Request Unit (Reminder H-3)</h2>
         <table class="w-full text-left border-collapse">
             <thead>
                 <tr class="bg-gray-50 border-b">
@@ -38,26 +34,53 @@
                 </tr>
             </thead>
             <tbody id="table-request">
-                <!-- Data akan dimasukkan oleh JavaScript -->
-            </tbody>
+                </tbody>
+        </table>
+    </div>
+
+    <div class="bg-white p-6 rounded-lg shadow mb-8">
+        <h2 class="text-xl font-bold mb-4 text-gray-700">⏱️ Plotting Jadwal & Optimasi Jeda Unit</h2>
+        <table class="w-full text-left border-collapse">
+            <thead>
+                <tr class="bg-gray-50 border-b">
+                    <th class="p-3">ID Trip</th>
+                    <th class="p-3">ID Unit (Armada)</th>
+                    <th class="p-3">Jam Mulai</th>
+                    <th class="p-3">Jam Selesai</th>
+                    <th class="p-3">Analisis Jadwal</th>
+                </tr>
+            </thead>
+            <tbody id="table-jadwal">
+                </tbody>
         </table>
     </div>
 
     <script>
-        // GANTI LINK INI DENGAN LINK CSV GOOGLE SHEETS ANDA
+        // =========================================================================
+        // PENTING: GANTI LINK DI BAWAH INI DENGAN LINK CSV DARI GOOGLE SHEETS ANDA
+        // =========================================================================
         const urlRequest = "LINK_CSV_TAB_REQUEST_ANDA_DISINI";
         const urlOutsource = "LINK_CSV_TAB_OUTSOURCE_ANDA_DISINI";
+        const urlJadwal = "LINK_CSV_TAB_JADWAL_ANDA_DISINI"; 
 
-        // --- Logika 1: Menghitung H-3 ---
+
+        // --- FUNGSI UTENSIL: Ubah "08:30" menjadi total menit (510) ---
+        function waktuKeMenit(waktuStr) {
+            if (!waktuStr) return 0;
+            const [jam, menit] = waktuStr.split(':').map(Number);
+            return (jam * 60) + menit;
+        }
+
+
+        // --- LOGIKA 1: Menghitung H-3 ---
         function renderRequestTable(data) {
             const tbody = document.getElementById('table-request');
-            const hariIni = new Date(); // Hari ini
+            const hariIni = new Date();
 
             data.forEach(row => {
-                if (!row.Tanggal_Target) return; // Skip baris kosong
+                if (!row.ID_Request || !row.Tanggal_Target) return;
 
                 const targetDate = new Date(row.Tanggal_Target);
-                // Hitung selisih hari
                 const selisihWaktu = targetDate.getTime() - hariIni.getTime();
                 const selisihHari = Math.ceil(selisihWaktu / (1000 * 3600 * 24));
 
@@ -65,13 +88,12 @@
                 barisHtml.className = "border-b";
 
                 let statusTeks = "Aman";
-                let warnaWarning = "";
+                let warnaWarning = "bg-green-100 text-green-800";
 
-                // Jika target kurang dari atau sama dengan 3 hari
                 if (selisihHari <= 3 && selisihHari >= 0) {
                     statusTeks = `⚠️ H-${selisihHari} (Segera Proses!)`;
                     warnaWarning = "bg-yellow-100 text-yellow-800 font-bold";
-                    barisHtml.className = "border-b bg-yellow-50"; // Highlight baris tabel
+                    barisHtml.className = "border-b bg-yellow-50";
                 } else if (selisihHari < 0) {
                     statusTeks = "❌ Terlambat!";
                     warnaWarning = "bg-red-100 text-red-800 font-bold";
@@ -82,13 +104,14 @@
                     <td class="p-3">${row.ID_Request}</td>
                     <td class="p-3">${row.Tujuan}</td>
                     <td class="p-3">${row.Tanggal_Target}</td>
-                    <td class="p-3"><span class="px-2 py-1 rounded ${warnaWarning}">${statusTeks}</span></td>
+                    <td class="p-3"><span class="px-2 py-1 rounded text-xs ${warnaWarning}">${statusTeks}</span></td>
                 `;
                 tbody.appendChild(barisHtml);
             });
         }
 
-        // --- Logika 2: Hitung Status Unit Outsource ---
+
+        // --- LOGIKA 2: Hitung Status Unit Outsource ---
         function renderOutsourceCards(data) {
             let aktif = 0;
             let rusak = 0;
@@ -102,7 +125,92 @@
             document.getElementById('count-rusak').innerText = rusak;
         }
 
-        // --- Proses Penarikan Data (Fetching) ---
+
+        // --- LOGIKA 3: Deteksi Bentrok Jadwal + Buffer Aman (30 Menit) ---
+        function renderJadwalTable(data) {
+            const tbody = document.getElementById('table-jadwal');
+            const bufferMenit = 30; // Batas aman jeda antar trip (30 menit)
+
+            // 1. Kelompokkan jadwal berdasarkan ID_Unit armada
+            const grupUnit = {};
+            data.forEach(row => {
+                if (!row.ID_Unit || !row.Jam_Mulai || !row.Jam_Selesai) return;
+                if (!grupUnit[row.ID_Unit]) {
+                    grupUnit[row.ID_Unit] = [];
+                }
+                grupUnit[row.ID_Unit].push(row);
+            });
+
+            // Tempat menyimpan ID_Trip yang melanggar aturan waktu
+            const listBentrok = {};
+
+            // 2. Cek irisan waktu untuk masing-masing kelompok armada
+            for (const unitId in grupUnit) {
+                // Urutkan jadwal armada dari jam paling pagi
+                const jadwalUrut = grupUnit[unitId].sort((a, b) => 
+                    waktuKeMenit(a.Jam_Mulai) - waktuKeMenit(b.Jam_Mulai)
+                );
+
+                for (let i = 1; i < jadwalUrut.length; i++) {
+                    const prev = jadwalUrut[i - 1];
+                    const curr = jadwalUrut[i];
+
+                    const prevEnd = waktuKeMenit(prev.Jam_Selesai);
+                    const currStart = waktuKeMenit(curr.Jam_Mulai);
+
+                    // Cek apakah jam mulai trip sekarang menabrak batas selesai + buffer trip sebelumnya
+                    if (currStart < (prevEnd + bufferMenit)) {
+                        let tipeKonflik = "";
+                        if (currStart < prevEnd) {
+                            tipeKonflik = `🚨 Bentrok Overlap dengan ${prev.ID_Trip}`;
+                        } else {
+                            tipeKonflik = `⏱️ Jeda Terlalu Sempit (<30 mnt) setelah ${prev.ID_Trip}`;
+                        }
+                        
+                        // Tandai kedua trip tersebut bermasalah
+                        listBentrok[curr.ID_Trip] = tipeKonflik;
+                        if (!listBentrok[prev.ID_Trip]) {
+                            listBentrok[prev.ID_Trip] = `⚠️ Berisiko membuat bentrok pada ${curr.ID_Trip}`;
+                        }
+                    }
+                }
+            }
+
+            // 3. Masukkan data ke dalam tabel HTML
+            data.forEach(row => {
+                if (!row.ID_Trip) return;
+
+                let barisHtml = document.createElement('tr');
+                barisHtml.className = "border-b";
+
+                let statusTeks = "✅ Jadwal Aman";
+                let warnaWarning = "bg-green-100 text-green-800";
+
+                // Jika ID_Trip terdaftar dalam objek bentrok
+                if (listBentrok[row.ID_Trip]) {
+                    statusTeks = listBentrok[row.ID_Trip];
+                    if (statusTeks.includes("🚨") || statusTeks.includes("⏱️")) {
+                        warnaWarning = "bg-red-100 text-red-800 font-bold";
+                        barisHtml.className = "border-b bg-red-50"; // Warnai baris jadi kemerahan
+                    } else {
+                        warnaWarning = "bg-yellow-100 text-yellow-800";
+                        barisHtml.className = "border-b bg-yellow-50"; // Warnai baris jadi kekuningan
+                    }
+                }
+
+                barisHtml.innerHTML = `
+                    <td class="p-3">${row.ID_Trip}</td>
+                    <td class="p-3 font-semibold">${row.ID_Unit}</td>
+                    <td class="p-3">${row.Jam_Mulai}</td>
+                    <td class="p-3">${row.Jam_Selesai}</td>
+                    <td class="p-3"><span class="px-2 py-1 rounded text-xs ${warnaWarning}">${statusTeks}</span></td>
+                `;
+                tbody.appendChild(barisHtml);
+            });
+        }
+
+
+        // --- PROSES TRIGGER (Membaca 3 file CSV dari Google Sheets) ---
         Papa.parse(urlOutsource, {
             download: true, header: true,
             complete: function(results) { renderOutsourceCards(results.data); }
@@ -111,6 +219,11 @@
         Papa.parse(urlRequest, {
             download: true, header: true,
             complete: function(results) { renderRequestTable(results.data); }
+        });
+
+        Papa.parse(urlJadwal, {
+            download: true, header: true,
+            complete: function(results) { renderJadwalTable(results.data); }
         });
 
     </script>
